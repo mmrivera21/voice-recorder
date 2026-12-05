@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0d10">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="icon" href="data:,">
+  <title>Voice Recorder</title>
+  <style>:root {
+  --bg: #0c0d10;
+  --bg-2: #16181e;
+  --bg-3: #1e2129;
+  --text: #f4f1ea;
+  --muted: #b7b3a9;
+  --accent: #f3c15a;
+  --ok: #3dcf8a;
+  --warn: #f3c15a;
+  --clip: #ff5a5a;
+  --record: #e23d3d;
+  --record-press: #c12f2f;
+  --line: #2a2d36;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --font: clamp(22px, 5.6vw, 36px);
+  --control-h: 0px;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  overscroll-behavior: none;
+  overflow: hidden;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}
+.topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px 6px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  z-index: 5;
+}
+.brand {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+.status-pill {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--bg-3);
+  color: var(--muted);
+}
+.status-pill.live {
+  background: #3a1010;
+  color: #ffd0d0;
+}
+.status-pill.clip {
+  background: #5a1010;
+  color: #fff;
+  animation: pulse 0.7s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.prompt-wrap {
+  flex: 1 1 auto;
+  position: relative;
+  min-height: 0;
+}
+#prompt {
+  height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 18px 18px 40px;
+  font-size: var(--font);
+  line-height: 1.45;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  overscroll-behavior: contain;
+  text-align: left;
+}
+.section-title {
+  color: var(--accent);
+  font-size: 0.72em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin: 1.4em 0 0.7em;
+}
+.section-block:first-child .section-title { margin-top: 0; }
+#prompt p {
+  margin: 0 0 0.9em;
+}
+.scroll-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  background: rgba(20, 20, 24, 0.92);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  white-space: nowrap;
+}
+.scroll-hint.show { opacity: 1; }
+.dock {
+  flex: 0 0 auto;
+  background: var(--bg-2);
+  border-top: 1px solid var(--line);
+  padding: 8px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.meter-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.meter {
+  position: relative;
+  height: 18px;
+  background: #0a0b0e;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.meter-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #1f8a58 0%, var(--ok) 62%, var(--warn) 78%, var(--clip) 100%);
+  background-size: 100% 100%;
+  transform-origin: left center;
+  width: 100%;
+  transform: scaleX(0);
+}
+.meter-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #fff;
+  opacity: 0.85;
+  /* -12 dB is amplitude 0.2512, on a dB-scaled  -60..0 meter */
+  left: var(--mark-left, 80%);
+}
+.meter-label, .timer, .part-label {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 14px;
+}
+.timer { min-width: 64px; text-align: right; }
+.part-label { color: var(--muted); min-width: 54px; text-align: right; }
+.clip-banner {
+  display: none;
+  background: #5a1010;
+  color: #fff;
+  font-weight: 800;
+  text-align: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 14px;
+  letter-spacing: 0.03em;
+}
+.clip-banner.show { display: block; }
+.controls {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.font-btns, .tiny-btns {
+  display: flex;
+  gap: 6px;
+}
+button, select, input[type="range"] {
+  font: inherit;
+  color: inherit;
+}
+.icon-btn, .text-btn {
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 10px;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 10px;
+  font-weight: 700;
+  font-size: 15px;
+  touch-action: manipulation;
+}
+.icon-btn:active, .text-btn:active { filter: brightness(1.15); }
+.speed-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.speed-wrap label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  flex: 0 0 auto;
+}
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  touch-action: manipulation;
+}
+select {
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-height: 40px;
+  padding: 0 8px;
+  max-width: 100%;
+  touch-action: manipulation;
+}
+.mic-row, .jump-row {
+  display: none;
+  gap: 8px;
+  align-items: center;
+}
+.mic-row.show, .jump-row.show { display: flex; }
+.mic-row label, .jump-row label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+.mic-row select, .jump-row select { flex: 1 1 auto; }
+#recordBtn {
+  width: 100%;
+  min-height: 72px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--record);
+  color: #fff;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  touch-action: manipulation;
+  box-shadow: 0 6px 18px rgba(226, 61, 61, 0.28);
+}
+#recordBtn:active { background: var(--record-press); }
+#recordBtn.recording {
+  background: #1b1c22;
+  color: #fff;
+  border: 3px solid var(--record);
+  box-shadow: none;
+}
+#recordBtn.recording .dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border-radius: 3px;
+  background: var(--record);
+  vertical-align: middle;
+}
+.after {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.after.show { display: flex; }
+#shareBtn {
+  width: 100%;
+  min-height: 64px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--ok);
+  color: #0c0d10;
+  font-size: 20px;
+  font-weight: 800;
+  touch-action: manipulation;
+}
+.note {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.4;
+  text-align: center;
+}
+.downloads, .saved-list { display: flex; flex-direction: column; gap: 6px; }
+.file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--bg-3);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.file-row a, .file-row button.linky {
+  color: var(--accent);
+  background: none;
+  border: 0;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 6px 4px;
+  min-height: 36px;
+  touch-action: manipulation;
+}
+.saved-panel {
+  display: none;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.saved-panel.show { display: block; }
+.saved-panel h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--safe-top) + 54px);
+  transform: translateX(-50%);
+  background: #222;
+  color: #fff;
+  border: 1px solid var(--accent);
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 0.2s ease;
+  max-width: 90vw;
+  text-align: center;
+}
+.toast.show { opacity: 1; }
+#keepAwake {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0.01;
+  pointer-events: none;
+}
+.tips {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+  padding: 0 2px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Voice Recorder</div>
+    <div id="statusPill" class="status-pill">Ready</div>
+  </header>
+
+  <div class="prompt-wrap">
+    <div id="prompt" role="region" aria-label="Teleprompter script"></div>
+    <div id="scrollHint" class="scroll-hint"></div>
+  </div>
+
+  <div class="dock">
+    <div class="meter-row">
+      <div class="meter" aria-hidden="true">
+        <div id="meterFill" class="meter-fill"></div>
+        <div id="meterMark" class="meter-mark" title="Target -12 dB"></div>
+      </div>
+      <div id="meterLabel" class="meter-label">— dB</div>
+      <div id="timer" class="timer">00:00</div>
+      <div id="partLabel" class="part-label">Part 01</div>
+    </div>
+    <div id="clipBanner" class="clip-banner">CLIPPING — move back a little or lower your voice</div>
+    <p class="tips">Aim for peaks around −12 dB. If it clips, ease off. Effects stay off for clean audio. The script will auto-scroll while you record; tap the text to pause, or scroll by hand.</p>
+    <div class="controls">
+      <div class="font-btns">
+        <button type="button" class="icon-btn" id="fontDown" aria-label="Smaller text">A−</button>
+        <button type="button" class="icon-btn" id="fontUp" aria-label="Larger text">A+</button>
+      </div>
+      <div class="speed-wrap">
+        <label for="speedSlider">Scroll</label>
+        <input id="speedSlider" type="range" min="6" max="80" value="22" aria-label="Auto-scroll speed">
+      </div>
+    </div>
+    <div id="jumpRow" class="jump-row">
+      <label for="jumpSelect">Jump</label>
+      <select id="jumpSelect" aria-label="Jump to section"></select>
+    </div>
+    <div id="micRow" class="mic-row">
+      <label for="micSelect">Mic</label>
+      <select id="micSelect" aria-label="Choose microphone"></select>
+    </div>
+    <button type="button" id="recordBtn">Record</button>
+    <div id="after" class="after">
+      <button type="button" id="shareBtn">Send to Drive</button>
+      <p id="shareNote" class="note"></p>
+      <div id="downloads" class="downloads"></div>
+    </div>
+    <div id="savedPanel" class="saved-panel">
+      <h2>Saved on this phone</h2>
+      <p class="note">Recordings stay here until you remove them, so a refresh will not lose them.</p>
+      <div id="savedList" class="saved-list"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <video id="keepAwake" playsinline muted loop webkit-playsinline></video>
+
+  <script>
+  window.__VOICE_SCRIPT__ = [{"title": "Section 1 — Hooks, asides, and talking to the camera", "paragraphs": ["Hey, real quick. You are going to want to hear this one.", "Okay, be honest with me. Have you ever seen something so weird you had to rewind it?", "This is one of those stories that sounds completely made up. Stay with me anyway.", "I need you to look at this for a second. Tell me I am not the only one who would have fallen for it.", "All right, let’s get into it. I have a good one for you today.", "You ever get that feeling that the world just got a little stranger while you were making dinner?", "I thought I had heard everything. Then this showed up, and I had to sit down.", "Quick question for you. Would you have taken the deal, or walked away?", "If you like strange stories that actually make you think, you are in the right place.", "Follow for more, because I have a stack of these, and they just keep getting weirder.", "Drop a comment and tell me where you are watching from. I actually read those.", "Wait, wait, wait. Before you scroll, let me show you the part that made my jaw drop.", "Can we just talk about this for a minute? Because I have questions.", "I am not going to hype this bigger than it is. I will just tell you what happened, and you can decide.", "Here is the thing people keep missing, and it changes the whole story.", "Real or fake? That is what I asked myself the first time I saw this.", "Spoiler: it is weirder than fake, because it is the kind of thing a regular person actually did.", "I love a good plot twist, but I love a good explanation even more.", "So if you have been here before, welcome back. If you are new, I tell odd stories, and I try to get the details right.", "You ready? All right. Let’s go.", "Sometimes the hook is quiet. Sometimes it is loud. This one starts in a parking lot at 6:15 in the morning.", "I want you to picture a folding table, a handwritten sign, and a line that should not have been that long.", "Nobody woke up thinking this would be the thing they talked about all week.", "And yet, by Thursday afternoon, half the comments were the same sentence: is this real?", "Yes. And also, kind of, what?", "I say this with love. People will argue about anything in a comment section.", "But I still want to hear what you think. Tell me in the comments. Would you have joined that line?", "Do not skip this part, because the first version of the story left out the most important detail.", "I checked more than one source on this, because one post is not a story. It is a rumor with fonts.", "When two or three places say the same thing, then we can talk.", "If I get something wrong, I want you to call it out. I would rather correct it than pretend.", "That is my whole thing. Attention is great. Accuracy is better.", "Okay, tone shift for a second. This next stretch is calmer, like I am just explaining it to a friend on the couch.", "Not every story needs a big gasp. Some of them just need you to listen all the way through.", "I appreciate you hanging out for these. Seriously. It means a lot that you show up.", "If this was useful, or even just fun, follow for more and send it to the one friend who would lose their mind over this.", "Would you do this? Yes or no. I want a very clear answer in the comments.", "And if you already have a better story than this one, I want to hear that too.", "All right. Deep breath. Next section is an actual practice story, told the way I would tell it on camera."]}, {"title": "Section 2 — Practice story: the purple mailbox prize", "paragraphs": ["A tiny town in Ohio decided to brighten up the place, so they painted every mailbox on Maple Street a different color.", "Not a joke. The hardware store donated the paint, and the unofficial rule was simple: no two boxes could be the same shade.", "There was sunset orange, forest green, lemon yellow, and one extremely confident shade of hot pink.", "Then somebody chose royal purple, and that mailbox became a local celebrity for no good reason at all.", "People started taking photos with it. A high school senior used it as a backdrop. A visitor from Albuquerque asked for directions just so they could see it.", "By June 3rd, the town council, which is really just seven people in a library meeting room, had a new idea.", "They announced a prize. Guess the official name of the purple paint, and you could win a hundred-dollar gift card to the diner.", "The catch was almost funny. The can only said “violet evening,” and half the town swore it was called “grape soda.”", "Chloe Martinez, who works the morning shift at the bakery, was sure she had it. She wrote “royal plum” on a napkin and dropped it in the jar.", "Quentin Blake wrote “imperial purple,” which sounds fancy, until you remember he also named his goldfish Emperor.", "By the end of the week, there were 214 guesses in a big glass jar next to the cash register.", "The mayor promised to announce the winner on Saturday at 10:00 a.m., right there on the sidewalk.", "Saturday arrives. A small crowd shows up with coffee. Somebody brought a folding chair. It felt like a parade, except nothing was moving.", "The mayor reaches into the jar, pulls out a slip, and reads the winning guess out loud: “violet evening.”", "The crowd actually cheers, which is delightful, and also a lot of emotion for a paint name.", "Then the problem shows up. Three different people had written the same exact words.", "So now there is one gift card and three very polite, very stubborn winners.", "Priya Shah says she wrote it first, on Tuesday morning, before her shift at the clinic.", "Omar Haddad says he wrote it on Tuesday afternoon, and he even took a photo of the slip.", "Louise Chen says she does not care who was first, she just wants a slice of pie included, which, honestly, is the best argument of the three.", "The diner owner, Bridget Doyle, watches this and makes a decision in about twelve seconds.", "She says, you know what, I will honor three gift cards, but each one is forty dollars, and you have to spend it this month.", "The crowd loves that. The original prize was a hundred dollars. The new math is a hundred and twenty, plus three happy people, plus pie.", "Here is the twist that made it a story. The paint can, the actual can, was not in the town hall. It was in a garage.", "And when they finally found it, the label was smudged. You could read “violet,” and then a smear, and then “evening.”", "So the official name was official only because enough people had already agreed it was.", "I love that. A whole contest built on a blurry word, and it still ended with breakfast.", "If your town did this, would you guess a fancy name or the most obvious one? Tell me in the comments.", "And if you have ever won something because of a technicality, I need that story.", "Follow for more odd little tales like this. I have plenty."]}, {"title": "Section 3 — Practice story: the rubber duck shoreline", "paragraphs": ["On a Tuesday in late July, a cargo container slipped its straps during a rough crossing, and thousands of rubber ducks went overboard.", "Not a typo. Fourteen thousand two hundred ducks, packed for a toy company, suddenly had a new career as ocean travelers.", "Most of them were classic yellow. A few were blue. One special batch was painted like tiny zebras, which is a choice, and I respect it.", "For six days, nobody knew where they went. Then a beach town in Oregon started finding them at dawn.", "At first it was a joke. A kid named Declan picks one up and says, look, the ocean is giving out bath toys now.", "By Thursday morning, there were ducks in the tide line, ducks in the dune grass, and one duck sitting like it paid rent on a picnic table.", "People did what people do. They filled grocery bags. They built little displays. Somebody spelled the word HELLO in ducks and posted it.", "The toy company, after a very long meeting I would have loved to sit in on, made an announcement.", "If you find a duck with a serial number on the bottom, take a photo, send it in, and they will mail you a coupon for two new ones.", "That sounds small, until you remember there were 14,200 of them, and curiosity is a powerful fuel.", "Natasha Green, a retired teacher, found forty-seven ducks in one afternoon. She lined them up on her porch by color, like a choir.", "Yusuf Ali found one of the zebra ducks under a piece of driftwood and actually laughed out loud, which I would have done too.", "Then the rumors started, because of course they did. People said the zebra ones were worth fifty dollars. Some said a hundred.", "I want to pause there. When a number starts floating around with no source, that is usually a wish, not a fact.", "The company never said that. They said coupon. They said two ducks. They did not say auction, treasure, or retirement plan.", "Still, a weekend market popped up near the boardwalk. Hand-painted signs. Little boxes. A guy in a visor shouting, “rare zebra, rare zebra.”", "A visitor from Phoenix bought three regular yellow ones for her nephew and refused the zebra on principle, which is a very specific hill to stand on.", "By Sunday, the town had a new problem that was actually pretty wholesome. There were too many ducks in places ducks should not be.", "They were in planters. They were on fence posts. One was wearing a tiny knitted scarf, and I need the person who did that to take credit.", "So the harbor club organized a count. Volunteers walked the sand at 7:30 a.m. with clipboards, which is a visual I enjoy a lot.", "They recovered 6,814 ducks in the first sweep, and another 1,209 over the next two days.", "That left thousands still unaccounted for, probably riding the current, probably scaring a very confused seal.", "The company later said they would donate a dollar for every documented duck to the local beach cleanup fund.", "That part I like. A messy accident turned into a cleanup budget and a very strange souvenir season.", "Would you have kept a zebra duck, or turned it in? I already know what I would do, but I want your answer in the comments.", "If you have ever found something ridiculous on a beach, tell me. I want the weirdest object you have ever picked up.", "Follow for more. I will keep bringing you the stories that make you say, wait, that actually happened. Even when, in this case, it is practice."]}, {"title": "Section 4 — Practice story: the missing fair cheese", "paragraphs": ["The prize cheddar at the county fair weighed one thousand two hundred pounds, and on Sunday morning, it was gone.", "Let me say that again, slowly. A cheese the size of a small couch left the exhibition hall without a single useful witness.", "It had been sitting on a wooden platform under a little sign that read “Heritage Block, aged fourteen months, do not touch.”", "People had been touching it anyway, gently, the way you touch something you cannot believe is real.", "The cheesemaker, a guy named Philippe Moreau, had stayed late on Saturday to pose for photos. He left at 10:40 p.m. The cheese was still there.", "By 6:05 a.m., a volunteer named Ingrid Voss opened the side door, turned on the lights, and stared at an empty platform.", "She thought it was a prank. Then she thought it was a forklift mix-up. Then she called the fair director, who said a sentence I love: “You cannot misplace a thousand pounds.”", "And yet, somehow, they still had an empty platform and a lot of questions.", "They checked the storage trailer. They checked the 4-H barn. They checked the parking lot like a cheese might have grown legs and walked to a truck.", "A security camera on the east side had a great view of a pretzel stand and almost no view of the cheese. That feels on brand.", "At 8:20 a.m., a kid says, very casually, that he saw a flatbed go down the service road before sunrise, with a tarp over something lumpy.", "Lumpy is not a police description, but it is an excellent cheese description.", "The fair director asked everyone to look, not accuse, just look, because this was still, at the end of the day, a very large dairy product.", "Around noon, a farmer named Kwame Boateng called from about six miles away, and he sounded more confused than guilty.", "He said, I think I have your cheese. It is in my barn. I thought it was a delivery.", "Now, how do you think a 1,200-pound cheddar ends up as a “delivery”? I have been asking myself that too.", "Here is what they pieced together. A rental truck had been booked to move display pieces after closing.", "The driver, who was new, had a paper list that said “heritage block,” and he reasonably assumed that meant the giant thing on the heritage block platform.", "He did not assume it was the prize. He assumed it was furniture. I cannot stop thinking about that.", "He dropped it at the wrong farm because two roads in that county have almost the same name, Ridgeview and Ridgevale, and the pin on his phone chose badly.", "Kwame, who had been expecting a used workbench from his cousin, walked in, saw a monumental piece of cheddar, and made coffee first. Priorities.", "They sent a flatbed back, with straps, and a very careful plan, because nobody wanted the ending to be “and then it cracked in the driveway.”", "The cheese made it back at 3:15 p.m., slightly warmer, still intact, and immediately more famous than it had been on Saturday.", "Philippe cut small tasting cubes for the volunteers, which is the correct way to say thank you.", "The fair later added a second camera, a better label, and a sign that just says, “Yes, this is the cheese. Please do not load it.”", "I enjoy a mystery that ends with everybody eating a snack.", "If you had opened your barn and found a couch-sized cheddar, what is the first thing you would do? Tell me in the comments.", "Follow for more stories like this. The world is full of honest mix-ups that sound like heists until you get to the last chapter."]}, {"title": "Section 5 — Calm explainers", "paragraphs": ["Let me slow this down and just explain it, because the simple version is actually pretty satisfying.", "Popcorn pops because there is a little moisture trapped inside the kernel. When you heat it, that water turns to steam, and the pressure builds until the hull gives way.", "That is why stale kernels are disappointing. If the moisture is gone, you do not get a pop. You get a beige pebble that wasted your oil.", "An echo works in a similar spirit, just with sound instead of steam. Your voice leaves your mouth, hits a hard surface, and comes back late enough that you hear it as a second copy.", "In a soft closet, the sound gets soaked up. In a gym, it slaps around and makes you sound like you are speaking from the bottom of a well.", "That is also why a quiet room with curtains and a comforter is a gift when you are recording anything.", "A leap year exists because the Earth does not orbit the sun in a neat 365 days. It takes about 365 days and six hours.", "Those leftover hours add up, and every four years we tack on February 29th so the calendar does not slowly drift away from the seasons.", "There are extra rules too. A year divisible by 100 is not a leap year, unless it is also divisible by 400. The year 2000 counted. The year 1900 did not.", "You do not need to memorize that for a dinner party. You just need to know the calendar is a negotiated truce with astronomy.", "Here is another calm one. Why does ice feel so slippery under a shoe?", "A thin layer of water can form on the surface when pressure and friction show up, and suddenly your shoe is trying to grip a liquid.", "That is the short version. The long version has been argued over by people with very strong opinions and very warm coats.", "And the sky looks blue because sunlight is made of many colors, and the shorter blue wavelengths scatter more as they bounce around in the air.", "That is why midday can look so blue, and why sunrise and sunset lean orange and red. The light is traveling through more air, and the blue gets scattered out of the direct path.", "Fridge burn on leftovers is not a moral failure. It is dry air in a cold box pulling moisture off the surface of your food.", "An airtight container helps. So does eating the lasagna on Tuesday instead of discovering it during a later archaeological dig.", "People say “break a leg” because theater folks used to treat a direct “good luck” as a jinx. The safer wish sounded like the opposite of what you wanted.", "Language is full of leftovers like that. We keep the phrase and forget the stage door it came from.", "Here is another quiet one. Your tongue is surprisingly precise. It shapes air into “ss,” “sh,” “th,” and “zh,” and most of us never think about the choreography.", "Say the word “measure.” Now say “treasure.” Now say “usual.” Those middle sounds are softer than a buzz, but they are doing a lot of work.", "Say “think,” then “this.” One has air, one has voice. Same neighborhood, different house.", "I like knowing that, not because it makes me smarter at parties, but because it reminds me that ordinary talk is already kind of amazing.", "If you have ever tried to explain a simple thing and watched someone’s face light up, you know why I like these calmer sections.", "Knowledge does not always have to arrive with a drumroll. Sometimes it can just sit next to you on the couch and make the world a little clearer.", "Quick question, and I mean this sincerely. What is a small fact you love that most people never think about? Tell me in the comments.", "If you want more of these explainers mixed in with the weird stories, follow and say so. I will keep a stack ready."]}, {"title": "Section 6 — Practice story: the library cat who issued books", "paragraphs": ["The public library in a small Maine town had a cat named Barley, and Barley had a job he was not qualified for.", "He was a large, beige, extremely serious cat, the kind who sits like he is about to chair a meeting.", "Staff let him wander the stacks because he was good with kids, bad with closed doors, and somehow always clean.", "Then the library installed a new self-checkout machine with a wide, warm scanner bed, and Barley discovered ambition.", "He started sitting on it. Just sitting. Full loaf. Tail wrapped. Eyes half closed, as if this were official business.", "The first time it happened, a teenager named Mei Tanaka wanted to check out two graphic novels and a cookbook.", "She scanned the first book. The machine beeped. Barley did not move. She scanned the second book. Same beep, same cat.", "On the third try, she laughed, took a photo, and the photo did what photos do now. It traveled.", "By the next afternoon, people were coming in not just for books, but for a chance to have Barley supervise their checkout.", "The librarians thought it was cute, until the holds shelf got weird.", "Here is what they figured out. The scanner could read a barcode if a book was slid underneath a cat, which is a sentence I enjoy too much.", "But if Barley’s tag brushed the glass at the same time, the system occasionally logged a title called “staff override,” which was not a book.", "It was an internal code, and it began appearing in the nightly report like a ghost with a library card.", "Javier Ruiz, who runs the circulation desk, printed the report, stared at it, and said, “We have to have a meeting about the cat.”", "That may be the most reasonable sentence ever spoken at work.", "They tried a little cushion on a nearby chair, hoping to bribe him off the scanner. Barley used the cushion for a nap and returned to his post at 3:00.", "They tried a sign: “Please do not scan the cat.” Someone added, in pencil, “He is already checked out.”", "Finally they put a shallow basket on a stool right beside the machine, with a sweater square in the bottom, still warm from the dryer.", "Barley considered this offer like a lawyer. Then he accepted it, with the condition that he could still supervise from a distance.", "The photo of him in the basket, watching a woman scan a gardening book, is the one that got 31,000 likes, which is a lot of affection for a beige supervisor.", "On Saturdays, a little kid would whisper a title to Barley like he could approve it, and Barley would blink, which was generally taken as a yes.", "The staff started keeping a small towel under the basket, because beige fur and library scanners have a long diplomatic history.", "The library leaned into it, in a gentle way. They made a limited run of bookmarks with Barley’s face, and the proceeds went to the children’s reading program.", "They did not sell official “library cat cards,” because someone in legal, or someone who thinks like legal, said that would get confusing fast.", "I love a story where the problem is not actually a problem. It is just a cat with excellent posture and a slightly broken process.", "If a cat at your library tried to check out books, would you wait in line for that, or would you go to the human desk? Tell me in the comments.", "Follow for more. I have a soft spot for stories that are strange and kind at the same time."]}, {"title": "Section 7 — Practice story: the lunchbox auction", "paragraphs": ["A scratched metal lunchbox sold for forty-seven thousand dollars on a Saturday night in Des Moines, and nobody in the room was ready for it.", "The catalog listed it as “vintage lunchbox, astronaut print, fair condition, contents included.”", "Contents included. That phrase did a lot of heavy lifting.", "The lunchbox had belonged to a man named Harold Quinn, who packed the same ham sandwich for years and kept little scraps in the bottom the way some people keep a junk drawer.", "After he gave the box to his niece, she almost donated it to a church sale. Then she opened the thermos and found a baseball card in a yellowed sleeve.", "Not just any card. A 1956 outfielder in near-clean shape, sitting under a napkin like it had been hiding from taxes.", "She took it to a local auction house on March 18th, and they said, we should sell the whole lunchbox together, card and all, because the story is part of the value.", "The first bid was 800 dollars, which already felt high for a box that still smelled faintly like a cafeteria.", "Then it went to 2,500. Then 6,200. Then 11,000, and you could hear people shift in their chairs.", "A woman in the third row, Sophia Lang, bid 18,000 without even looking at her husband, which is either confidence or a later conversation.", "A dealer from Chicago went to 29,000. Somebody on the phone went to 36,500.", "When the auctioneer said 47,000, the room made that sound rooms make when a number stops being pretend money.", "Sold. The room went quiet for half a second, then someone in the back started clapping, and the rest of the room followed.", "Afterward, the niece just sat there with her hands on her knees, like her body needed a minute to catch up with the math.", "People immediately started arguing online, because that is the national sport now.", "Was it the card? Was it the lunchbox? Was it the story of a regular guy who used a treasure as a napkin weight?", "A card expert later said the card alone could reasonably bring 30,000 to 40,000 in the right room, depending on the exact grade.", "The lunchbox, by itself, might have been 200 dollars on a good day, maybe 400 if two collectors got stubborn.", "So the extra value was the combination, the theater, and the fact that it had never been polished into something fake.", "I like that ending, because it rewards leaving a thing alone.", "It also makes you wonder what is in the back of your own closet, which is dangerous, because most of us have old cables, not a 1956 outfielder.", "The niece later said she called her brother from the parking lot and just repeated the number, because she needed another person to hear it out loud.", "He thought she was joking, then he looked up the auction results, then he went very quiet, which is how you know a number has become real.", "Still. Would you have opened the thermos, or donated the whole box closed? Be honest in the comments.", "If you have a family object with a secret in it, I do not need the location, but I would love the story.", "This one still makes me laugh, in a good way. Forty-seven thousand dollars. For a lunchbox. With a ham-sandwich past.", "Follow for more of these, especially the ones where the real prize was hiding under something ordinary."]}, {"title": "Section 8 — Practice story: the time capsule that opened early", "paragraphs": ["In 1976, a school in rural Wisconsin buried a time capsule under the flagpole, and they swore it would stay there until the year 2026.", "Fifty years. That was the deal. A simple plaque said, “Open on the first Friday of May, 2026.”", "For decades, nobody thought about it, except on field day, when kids sat on the grass and asked if there was treasure under there.", "The honest answer was, probably paper, and maybe a few things that seemed futuristic in 1976, like a calculator the size of a sandwich.", "Then, in April of 2024, a contractor came to replace the flagpole, because the old one had started to lean like it was tired.", "The crew found the capsule on a Thursday at 4:47 p.m., which is an awkward time to find a promise.", "It was a sealed metal box, painted dark green, with a typed note in a plastic sleeve taped to the top.", "The note said, “If you have found this early, please put it back. The future is still on its way.”", "I love that sentence. The future is still on its way.", "The principal, a woman named Eleanor Briggs, had a decision to make, and she did not want to make it alone.", "She called two former students from the original burying ceremony, now in their sixties, and a current fifth-grade teacher named Sean Okoye.", "They stood around the box on a folding table in the gym, which felt both ceremonial and slightly like a lost-and-found.", "Sean said, if we open it now, the kids lose the waiting, and waiting is part of the gift.", "One of the former students, Ruthie Calhoun, said she remembered putting in a letter to her future self, and she was curious, but she could wait two more years.", "The other, a man named Tom Vasquez, said, I just want to know if my baseball card survived, and then he laughed, because he already knew the answer might be no.", "They did not open it. They looked at each other, nodded, and left the lid alone.", "They photographed the box, photographed the note, and buried it again six feet from the new pole, with a fresh marker and a clearer map in the office safe.", "The school sent a letter home that said, we found it early, we left it closed, and the Friday in May 2026 is still the day.", "A fifth grader asked if the box would be lonely for two more years, and Sean told her the box was patient, which is a pretty good answer.", "They also put a copy of the map in a second safe place, because the first rule of burying a promise is remembering where you put it.", "I think that is the right kind of suspense. Not everything hidden is a crisis. Sometimes it is just a promise, still ticking.", "When they do open it, there will be handwriting, maybe a dried flower, maybe a newspaper, maybe a joke that only works if you remember 1976.", "There will also be a new layer, the story of the year they almost peeked and chose not to.", "Would you have opened it? I am curious, because I can argue both sides, and I still think I would have left it shut.", "Tell me in the comments, and tell me what you would put in a capsule if you had to close the lid tonight.", "Follow for more stories that hold a little tension without needing a disaster to get there."]}, {"title": "Section 9 — Names, places, dates, and lists", "paragraphs": ["Welcome, in a manner of speaking, to the Museum of Slightly Unnecessary Objects, which does not exist, and is therefore perfect for this.", "Our first exhibit is a bus ticket from Schenectady to Louisville, dated July 14th, 1998, punched at 3:47 in the afternoon.", "The rider’s name was Siobhan Gallagher, and she bought a peach, a paperback, and a bottle of ginger ale for the trip.", "Beside that is a hotel key from a place in Albuquerque, with a tag that simply says “room 206, please return, we are trusting you.”", "Then we have a menu from a diner in Des Moines, where the Wednesday special was meatloaf, buttered peas, and a slice of coconut cream pie for 6 dollars and 75 cents.", "I like saying those places out loud. Schenectady. Louisville. Albuquerque. Des Moines. They have different shapes in your mouth.", "Walk with me. The next case holds postcards.", "One from Yosemite, with a note: “the valley looks like it was carved on purpose, and also like nobody is in charge.”", "One from Gloucester, with a drawing of a very proud seagull and the words “weather is theatrical today.”", "One from Ouachita, where the writer, Xavier Nguyen, talks about a humid morning, a quiet lake, and a fish that refused to be impressed.", "One from Queensland, mailed later from Prague, because the sender, Ingrid Johansson, kept forgetting to find a mailbox.", "One from Reykjavik, written in unusually neat handwriting, about a beige coat, a fierce wind, and the unusual luxury of a hot soup.", "One from Quito, and another from Budapest, both talking about hills, and both insisting the other city has better pastry, which feels like a fight that could last for years.", "The addresses are a joy to read. 1872 Whispering Pines Court. 45 East Gloucester Avenue. Post Office Box 1906, rural route 7.", "Numbers matter here, so I am going to say them the way I would on camera, clearly, not swallowed.", "The museum claims 6,814 objects, though 1,209 of those are buttons, and I have questions about that cataloging choice.", "The oldest label is from February 29th, 1904, which was a leap day, and the newest is from November 3rd, 2026, at 9:15 in the morning.", "A donation arrived in three suitcases: 221 souvenir spoons, 18 maps, 7 compasses, and one extremely optimistic snow globe from Phoenix.", "The insurance form lists the collection at 3.7 million dollars, which seems high until you remember that stories inflate value, and also that one spoon is apparently made of actual silver.", "I want to read a few of the donor names, because names are part of how a voice learns to move.", "Priya Shah. Omar Haddad. Chloe Martinez. Quentin Blake. Natasha Green. Yusuf Ali. Mei Tanaka. Javier Ruiz. Kwame Boateng. Philippe Moreau.", "Sophia Lang. Declan Hughes. Louise Chen. Bridget Doyle. Eleanor Briggs. Sean Okoye. Ruthie Calhoun. Tom Vasquez. Harold Quinn. Zoe Okonkwo.", "A guide named Guillaume Petit used to give the 10:00 a.m. tour in a whisper, then the 2:30 tour like he was announcing a ballgame.", "He would point at a shelf of measuring tools and say, “This caliper, this ruler, this usual beige tape measure, they all argue with each other by a sixteenth of an inch.”", "Then he would show a jar of buttons and ask, “Is a complete set a treasure, or just a vision of organization we pretend we will finish?”", "Kids loved him. Adults loved him. The gift shop loved him because he always ended near the postcards.", "The gift shop list, if you are curious, is very specific. Twelve kinds of pencils. Six kinds of erasers. Three types of journals. One magnetic chess set. And a single, slightly dusty harmonica in the key of C.", "They also sell a guidebook with a chapter called “How to Look at an Ordinary Thing for a Long Time,” which is either pretentious or genuinely useful, and I have not decided.", "If you could donate one ordinary object to a silly museum, what would it be? A ticket stub? A lucky coin? A recipe card with a stain on it?", "Tell me in the comments. I want the object and the reason, not a long speech.", "Follow if you like this kind of tour. Next we will get a little funnier, and a little more deadpan."]}, {"title": "Section 10 — Deadpan oddities and invented local rules", "paragraphs": ["A town in Michigan passed a rule that you cannot leave a pumpkin on your porch after December 1st, and I have thought about this more than I should.", "The rule was meant to stop raccoons from throwing a party. That is not the official language, but that is the meaning.", "The official language says, “Seasonal produce displays must be removed within seventy-two hours of the first day of December.”", "Which is a very elegant way to say, please stop hosting the neighborhood wildlife.", "One resident, Zoe Okonkwo, moved her pumpkin to the garage on November 30th at 11:58 p.m., just to be theatrical about compliance.", "Another resident forgot, and woke up on December 2nd to find that a raccoon had, in fact, accepted the invitation.", "The fine was twenty-five dollars, or you could donate a canned good to the food pantry, which is the rare penalty that makes people like government a little more.", "Two streets over, a bakery put up a sign that said, “Yes, we have sourdough. No, we cannot explain the starter’s personality.”", "People started quoting the sign more than they quoted the hours, which feels right.", "Then a hardware store joined in with, “We sell snow shovels in July because February you is counting on June you to be responsible.”", "A flower shop wrote, “Please do not ask if the plants are fake. They are thirsty, and that is your clue.”", "A veterinarian’s office, very gently, posted, “If your cat could fill out forms, he would still lie about his age.”", "I think I would follow a whole account that only posted signs like this.", "There is also the story of a restaurant that kept an apology board, and I need you to picture it: a chalkboard by the door, with a running list of small confessions.", "Item one: we ran out of soup at 4:10. Item two: the pie is excellent, the coffee is only fine. Item three: the booth by the window sticks, and we are no longer pretending it does not.", "Item four: if you asked for no onions and still found onions, tell us, because we would rather fix it than win the argument.", "Item five: the Thursday meatloaf is the same as the Wednesday meatloaf, and we should have been honest about that years ago.", "By the time they reached item forty-seven, the board had become the reason people came in.", "Number forty-seven just said, “We almost took this board down, then realized it was the most popular thing we have ever written.”", "I respect that kind of honesty. It is not flashy. It is just a place telling the truth at a volume you can live with.", "One more. A library in Vermont posted, “Please do not use the copier to photocopy your forehead, even if it is for a school project, especially if it is for a school project.”", "That sentence has seen some things, and I hope whoever wrote it got a quiet afternoon after posting it.", "I also like the pumpkin rule because it is oddly kind. It tries to solve a real mess without turning the whole street into an argument.", "You can almost hear the meeting. Somebody says raccoons. Somebody says porch pride. Somebody suggests a date, and they all go home slightly more organized.", "Would you rather live in the pumpkin town, the apology-board town, or the town with the very tired library copier? Tell me in the comments.", "If your hometown has a rule or a sign that sounds fake, I want to hear it, as long as it is kind and you are not getting anybody in trouble.", "Follow for more of these. I could do signs all day, but I will not, because we still have a couple of sections, and your voice deserves a little variety."]}, {"title": "Section 11 — More explainers, feeling, and questions", "paragraphs": ["Let me explain a small thing that makes a big mess in the laundry room: oil stains and water do not naturally want to hold hands.", "That is why a greasy spot can survive a whole wash cycle, looking at you like it paid rent.", "A little dish soap, used before the wash, can grab the oil in a way regular detergent sometimes cannot, especially if the stain has had time to think about its choices.", "I am not a chemist. I am a person who has ruined a shirt and then gone looking for a better plan.", "Sound works like that too, in a way. A room can stain a recording if you let the wrong noise sit too long.", "A fridge hum, a ceiling fan, a phone buzz, they all crawl into the take, and later you will hear them more clearly than you hear the joke you were proud of.", "So you close the door. You wait a second. You start again. That is not fussiness. That is respect for the thing you are making.", "I want to talk, just for a minute, about patience, because odd stories reward it.", "The first post about a thing is almost never the whole thing. It is a spark. The useful version arrives after somebody asks a better question.", "Who said this? When did they say it? Did a second source say it too? What is still unknown?", "Those questions are not there to kill the fun. They are there to keep you from running downhill with a rumor.", "I get excited, same as anybody. A wild headline still gets me. Then I try to take one breath and look again.", "That breath is the difference between “this is amazing” and “this is amazing, and here is the part that actually checks out.”", "You, watching this, can feel that difference. People can tell when you are being careful and when you are just feeding the fire.", "I care about that. I want you to trust me enough to stay until the last line.", "And I want to say thank you, plainly, because attention is generous, and you could have given it to a thousand other things.", "If these stories make your commute shorter, or your kitchen less boring, or your night a little lighter, that is enough for me.", "Now a brighter turn, because I also like a good celebration.", "Have you ever waited for a package like it was a holiday? The tracking says “out for delivery,” and suddenly you are listening for a truck like a dog.", "Then it arrives, and it is just extra charger cables, and you still feel a little victorious. I have been there.", "Or the opposite. You order one thing, and the box that shows up is suspiciously large, and you open it thinking, what did I do?", "Inside is the right item, plus a mountain of paper, plus a tiny receipt with a smiley face. The mystery was packaging all along.", "What is the best unexpected thing that has ever shown up at your door? Not a prank, not a problem, just a surprise you still think about.", "Tell me in the comments. I will read them.", "If you want more of this mix, the weird, the careful, and the everyday, follow and hang around. I will keep showing up if you will.", "One last question for this section, and it is a soft one. What is something ordinary you actually look forward to during the week?", "A Thursday soup. A Saturday walk. A song you only play in the car. I want those answers. They tell me who you are better than a hot take."]}, {"title": "Section 12 — Mixed closers and one last practice story", "paragraphs": ["Last practice story, and this one is about a typo that accidentally launched a festival.", "A printer in a small town in Missouri was hired to make posters for a spring market. The posters were supposed to say “Annual Plant Swap, Saturday, April 11th, 9 a.m. to 2 p.m.”", "Instead, in very large letters, they said “Annual Planet Swap.”", "The typo survived a proofreading pass, a stack of 500 posters, and the first twenty lampposts, which is an impressive career for a missing letter.", "People took photos, obviously. Then they started joking about bringing a moon rock, or trading Earth for a slightly quieter planet, or offering Mars a complementary muffin.", "The market organizers, after a brief moment of horror, decided to lean in.", "They added a table called “planet swap,” where kids could trade painted rocks, paper stars, and little clay moons.", "A baker made cookies with icing rings, like the cheap version of Saturn, and sold out by 10:35 a.m.", "A high school jazz trio played under a banner that just said, “We are staying on this planet, but we appreciate the offer.”", "Attendance jumped from the usual 400 people to something closer to 1,100, and the organizers had to send a runner for more cups.", "A local radio host showed up with a cardboard visor that said “tour guide, this planet,” and he stayed longer than he planned, mostly for the cookies.", "The printer, a woman named Anika Voss, came by at noon with a very humble box of donuts and a corrected poster.", "She said she had stared at the word “planet” for a full minute in the shop and still walked past it, which I believe, because the brain loves a familiar shape.", "They hung the corrected one beside the typo, because the typo had already done more marketing than a perfect word ever had.", "I think about that whenever I want to hide a small mistake. Sometimes the error is just an opening, if you treat people like they are in on the joke.", "Would you have reprinted everything in a panic, or thrown a planet swap? Tell me in the comments. I already know which team I am on.", "All right. A few closing thoughts, the way I might wrap a video.", "If you made it this far, I appreciate you. That is not an automatic line. I know your time is worth something.", "I will keep bringing you stories that are strange, specific, and as accurate as I can make them.", "I will also keep asking you questions, because this is more fun when it is a conversation, not a lecture.", "Tell me which kind of story you want next. A weird contest. A gentle mystery. A calm explainer. A sign so honest it should be framed.", "And tell me where you are watching from, if you feel like it. I like knowing the stories travel.", "If a friend would enjoy this, send it to them. If you are new, follow, and I will try to earn the follow every time.", "I am going to end the way I like to end, with one more question and no big speech.", "What is the weirdest true thing that has happened to you in an ordinary week? Not the worst. The weirdest. The thing you told someone at dinner.", "Drop it in the comments. I want to read it.", "Thanks for listening. Thanks for being careful with the wild stuff, same as I am trying to be.", "I will catch you on the next one."]}];
+  window.__KEEP_AWAKE_SRC__ = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAAIZnJlZQAAAy5tZGF03gIATGF2YzYxLjE5LjEwMQACMEAOAAACrAYF//+o3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NCByMzEwOCAzMWUxOWY5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyMyAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTEgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDExMyBtZT1oZXggc3VibWU9MiBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0wIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MCA4eDhkY3Q9MSBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0wIHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTMgYl9weXJhbWlkPTIgYl9hZGFwdD0xIGJfYmlhcz0wIGRpcmVjdD0xIHdlaWdodGI9MSBvcGVuX2dvcD0wIHdlaWdodHA9MSBrZXlpbnQ9MjUwIGtleWludF9taW49MSBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTEwIHJjPWNyZiBtYnRyZWU9MSBjcmY9NDAuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAAABFliIQAFv+ogS08u6jLFJAZ8QEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAACEGaIRiCv/7AARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAXEbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAl50cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHWbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABgW1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAUFzdGJsAAAAvXN0c2QAAAAAAAAAAQAAAK1hdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAAM2F2Y0MBZAAK/+EAF2dkAAqs2V7ARAAAAwAEAAADAAg8SJZYAQAFaO+DnLD9+PgAAAAAEHBhc3AAAAABAAAAAQAAABRidHJ0AAAAAAAAC0QAAAAAAAAAGHN0dHMAAAAAAAAAAQAAAAIAAEAAAAAAFHN0c3MAAAAAAAAAAQAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAEAAAABAAAAHHN0c3oAAAAAAAAAAAAAAAIAAALFAAAADAAAABhzdGNvAAAAAAAAAAIAAABFAAADKgAAApF0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAACAAAAAAAAB9AAAAAAAAAAAAAAAAEBAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAEAAABAAAAAAIJbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAfQAAAQoBVxAAAAAAALWhkbHIAAAAAAAAAAHNvdW4AAAAAAAAAAAAAAABTb3VuZEhhbmRsZXIAAAABtG1pbmYAAAAQc21oZAAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABeHN0YmwAAAB+c3RzZAAAAAAAAAABAAAAbm1wNGEAAAAAAAAAAQAAAAAAAAAAAAEAEAAAAAAfQAAAAAAANmVzZHMAAAAAA4CAgCUAAgAEgICAF0AVAAAAAAAfQAAAAT8FgICABRWIVuUABoCAgAECAAAAFGJ0cnQAAAAAAAAfQAAAAT8AAAAgc3R0cwAAAAAAAAACAAAAEAAABAAAAAABAAACgAAAAChzdHNjAAAAAAAAAAIAAAABAAAAAQAAAAEAAAACAAAACAAAAAEAAABYc3RzegAAAAAAAAAAAAAAEQAAABUAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAHHN0Y28AAAAAAAAAAwAAADAAAAMKAAADNgAAABpzZ3BkAQAAAHJvbGwAAAACAAAAAf//AAAAHHNiZ3AAAAAAcm9sbAAAAAEAAAARAAAAAQAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjEuNy4xMDM=";
+  </script>
+  <script>/* Voice training recorder — no tracking, no network calls besides user-initiated share/download. */
+(function () {
+  "use strict";
+
+  const SCRIPT = window.__VOICE_SCRIPT__ || [];
+  const KEEP_AWAKE_SRC = window.__KEEP_AWAKE_SRC__ || "";
+  const PREFERRED_RATE = 48000;
+  const DEFAULT_SPLIT_SECONDS = 14 * 60;
+  const DEFAULT_MAX_PART_BYTES = 85 * 1000 * 1000;
+  const TARGET_DB = -12;
+  const CLIP_DB = -0.3;
+  const DB_NAME = "voice-recorder";
+  const DB_STORE = "recordings";
+  const DB_VERSION = 1;
+  const FONT_MIN = 18;
+  const FONT_MAX = 48;
+  const FONT_DEFAULT = 28;
+
+  const params = new URLSearchParams(location.search);
+  const splitSeconds = Number(params.get("splitSeconds") || DEFAULT_SPLIT_SECONDS);
+  const maxPartBytes = Number(params.get("splitBytes") || DEFAULT_MAX_PART_BYTES);
+
+  const $ = (id) => document.getElementById(id);
+  const promptEl = $("prompt");
+  const recordBtn = $("recordBtn");
+  const shareBtn = $("shareBtn");
+  const afterEl = $("after");
+  const downloadsEl = $("downloads");
+  const savedPanel = $("savedPanel");
+  const savedList = $("savedList");
+  const meterFill = $("meterFill");
+  const meterLabel = $("meterLabel");
+  const timerEl = $("timer");
+  const partLabel = $("partLabel");
+  const clipBanner = $("clipBanner");
+  const statusPill = $("statusPill");
+  const scrollHint = $("scrollHint");
+  const toastEl = $("toast");
+  const micRow = $("micRow");
+  const micSelect = $("micSelect");
+  const jumpSelect = $("jumpSelect");
+  const speedSlider = $("speedSlider");
+  const keepAwake = $("keepAwake");
+  const noteEl = $("shareNote");
+
+  let fontSize = clamp(Number(localStorage.getItem("vr-font") || FONT_DEFAULT), FONT_MIN, FONT_MAX);
+  let scrollSpeed = Number(localStorage.getItem("vr-speed") || 22);
+  let autoScroll = false;
+  let scrollPausedByUser = false;
+  let lastScrollTop = 0;
+  let userScrolling = false;
+  let userScrollTimer = 0;
+
+  let audioCtx = null;
+  let mediaStream = null;
+  let captureNode = null;
+  let sourceNode = null;
+  let muteGain = null;
+  let selectedDeviceId = localStorage.getItem("vr-mic") || "";
+  let devices = [];
+
+  let recording = false;
+  let sessionStamp = "";
+  let sessionId = "";
+  let partIndex = 1;
+  let chunks = []; // Int16Array pieces
+  let sampleCount = 0;
+  let sampleRate = PREFERRED_RATE;
+  let startedAt = 0;
+  let timerRaf = 0;
+  let scrollRaf = 0;
+  let lastScrollTs = 0;
+  let currentParts = []; // {name, blob, id}
+  let peakDisplay = 0;
+  let clipUntil = 0;
+  let wakeLock = null;
+  let capturePeak = 0;
+
+  function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+
+  function dbFromPeak(peak) {
+    if (!peak || peak <= 0) return -60;
+    return 20 * Math.log10(peak);
+  }
+
+  function dbToMeter(db) {
+    const min = -60;
+    const max = 0;
+    return clamp((db - min) / (max - min), 0, 1);
+  }
+
+  // -12 dB mark position on the same scale
+  const mark = $("meterMark");
+  if (mark) mark.style.left = (dbToMeter(TARGET_DB) * 100).toFixed(2) + "%";
+
+  function pad(n, w) { return String(n).padStart(w || 2, "0"); }
+
+  function formatTime(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const hh = Math.floor(s / 3600);
+    const mm = Math.floor((s % 3600) / 60);
+    const ss = s % 60;
+    if (hh > 0) return pad(hh) + ":" + pad(mm) + ":" + pad(ss);
+    return pad(mm) + ":" + pad(ss);
+  }
+
+  function makeSessionStamp(d) {
+    return (
+      d.getFullYear() +
+      pad(d.getMonth() + 1) +
+      pad(d.getDate()) +
+      "-" +
+      pad(d.getHours()) +
+      pad(d.getMinutes())
+    );
+  }
+
+  function partName(index) {
+    return "voice-" + sessionStamp + "-part" + pad(index) + ".wav";
+  }
+
+  function showToast(msg, ms) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove("show"), ms || 2200);
+  }
+
+  function applyFont() {
+    document.documentElement.style.setProperty("--font", fontSize + "px");
+    localStorage.setItem("vr-font", String(fontSize));
+  }
+
+  function renderScript() {
+    const frag = document.createDocumentFragment();
+    SCRIPT.forEach((section, i) => {
+      const wrap = document.createElement("section");
+      wrap.className = "section-block";
+      wrap.id = "section-" + (i + 1);
+      const h = document.createElement("h2");
+      h.className = "section-title";
+      h.textContent = section.title;
+      wrap.appendChild(h);
+      section.paragraphs.forEach((text) => {
+        const p = document.createElement("p");
+        p.textContent = text;
+        wrap.appendChild(p);
+      });
+      frag.appendChild(wrap);
+    });
+    promptEl.innerHTML = "";
+    promptEl.appendChild(frag);
+
+    jumpSelect.innerHTML = SCRIPT.map((s, i) => {
+      return '<option value="' + (i + 1) + '">' + escapeHtml(s.title) + "</option>";
+    }).join("");
+    $("jumpRow").classList.add("show");
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function updateScrollHint() {
+    if (scrollPausedByUser) {
+      scrollHint.textContent = "Scroll paused — tap the script to resume";
+      scrollHint.classList.add("show");
+    } else if (autoScroll) {
+      scrollHint.textContent = "Tap the script to pause scrolling";
+      scrollHint.classList.add("show");
+      clearTimeout(updateScrollHint._t);
+      updateScrollHint._t = setTimeout(() => {
+        if (!scrollPausedByUser) scrollHint.classList.remove("show");
+      }, 2500);
+    } else {
+      scrollHint.classList.remove("show");
+    }
+  }
+
+  function setAutoScroll(on, fromUser) {
+    autoScroll = on;
+    if (fromUser) scrollPausedByUser = !on;
+    if (on) {
+      scrollPausedByUser = false;
+      lastScrollTs = 0;
+      if (!scrollRaf) scrollLoop();
+    }
+    updateScrollHint();
+  }
+
+  function scrollLoop(ts) {
+    scrollRaf = 0;
+    if (!autoScroll || scrollPausedByUser || userScrolling) {
+      if (autoScroll && !scrollPausedByUser) {
+        scrollRaf = requestAnimationFrame(scrollLoop);
+      }
+      return;
+    }
+    if (lastScrollTs) {
+      const dt = Math.min(0.05, (ts - lastScrollTs) / 1000);
+      promptEl.scrollTop += scrollSpeed * dt;
+    }
+    lastScrollTs = ts;
+    if (autoScroll) scrollRaf = requestAnimationFrame(scrollLoop);
+  }
+
+  promptEl.addEventListener("click", (e) => {
+    if (e.target.closest("a")) return;
+    if (!recording && !autoScroll && !scrollPausedByUser) {
+      // allow pre-read manual scroll; tapping before record does not start scroll
+      return;
+    }
+    setAutoScroll(!autoScroll || scrollPausedByUser, true);
+  });
+
+  promptEl.addEventListener("touchstart", () => {
+    userScrolling = true;
+    lastScrollTop = promptEl.scrollTop;
+  }, { passive: true });
+
+  promptEl.addEventListener("touchend", () => {
+    clearTimeout(userScrollTimer);
+    userScrollTimer = setTimeout(() => {
+      userScrolling = false;
+      lastScrollTs = 0;
+      if (autoScroll && !scrollPausedByUser) {
+        // if they dragged, pause so we don't yank them
+        if (Math.abs(promptEl.scrollTop - lastScrollTop) > 8) {
+          setAutoScroll(false, true);
+        }
+      }
+    }, 200);
+  }, { passive: true });
+
+  promptEl.addEventListener("wheel", () => {
+    if (autoScroll) setAutoScroll(false, true);
+  }, { passive: true });
+
+  $("fontDown").addEventListener("click", () => {
+    fontSize = clamp(fontSize - 2, FONT_MIN, FONT_MAX);
+    applyFont();
+  });
+  $("fontUp").addEventListener("click", () => {
+    fontSize = clamp(fontSize + 2, FONT_MIN, FONT_MAX);
+    applyFont();
+  });
+  speedSlider.value = String(scrollSpeed);
+  speedSlider.addEventListener("input", () => {
+    scrollSpeed = Number(speedSlider.value);
+    localStorage.setItem("vr-speed", String(scrollSpeed));
+  });
+  jumpSelect.addEventListener("change", () => {
+    const el = $("section-" + jumpSelect.value);
+    if (el) {
+      setAutoScroll(false, true);
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+
+  /* ---------- IndexedDB ---------- */
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(DB_STORE)) {
+          const store = db.createObjectStore(DB_STORE, { keyPath: "id", autoIncrement: true });
+          store.createIndex("sessionId", "sessionId", { unique: false });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function dbAdd(record) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, "readwrite");
+      const req = tx.objectStore(DB_STORE).add(record);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function dbGetAll() {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, "readonly");
+      const req = tx.objectStore(DB_STORE).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function dbUpdate(record) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, "readwrite");
+      const req = tx.objectStore(DB_STORE).put(record);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function dbDelete(id) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, "readwrite");
+      const req = tx.objectStore(DB_STORE).delete(id);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  /* ---------- WAV ---------- */
+  function encodeWav(int16Chunks, rate) {
+    let total = 0;
+    for (let i = 0; i < int16Chunks.length; i++) total += int16Chunks[i].length;
+    const dataBytes = total * 2;
+    const buffer = new ArrayBuffer(44 + dataBytes);
+    const view = new DataView(buffer);
+    const writeStr = (offset, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+    };
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + dataBytes, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true); // byte rate
+    view.setUint16(32, 2, true); // block align
+    view.setUint16(34, 16, true); // bits
+    writeStr(36, "data");
+    view.setUint32(40, dataBytes, true);
+    const out = new Int16Array(buffer, 44);
+    let o = 0;
+    for (let i = 0; i < int16Chunks.length; i++) {
+      out.set(int16Chunks[i], o);
+      o += int16Chunks[i].length;
+    }
+    return new Blob([buffer], { type: "audio/wav" });
+  }
+
+  function parseWavHeader(buf) {
+    const bytes = buf instanceof ArrayBuffer ? buf : (buf.buffer ? buf.buffer : buf);
+    const view = new DataView(bytes);
+    const str = (off, n) => {
+      let s = "";
+      for (let i = 0; i < n; i++) s += String.fromCharCode(view.getUint8(off + i));
+      return s;
+    };
+    return {
+      riff: str(0, 4),
+      wave: str(8, 4),
+      fmt: str(12, 4),
+      audioFormat: view.getUint16(20, true),
+      channels: view.getUint16(22, true),
+      sampleRate: view.getUint32(24, true),
+      bits: view.getUint16(34, true),
+      data: str(36, 4),
+      dataBytes: view.getUint32(40, true),
+      fileBytes: 8 + view.getUint32(4, true)
+    };
+  }
+
+  /* ---------- Audio capture ---------- */
+  const WORKLET_SRC = `
+class PCMProcessor extends AudioWorkletProcessor {
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (ch && ch.length) {
+      const copy = new Float32Array(ch);
+      this.port.postMessage(copy, [copy.buffer]);
+    }
+    return true;
+  }
+}
+registerProcessor('pcm-capture', PCMProcessor);
+`;
+
+  function floatToInt16(floatBuf) {
+    const out = new Int16Array(floatBuf.length);
+    let peak = 0;
+    for (let i = 0; i < floatBuf.length; i++) {
+      let s = floatBuf[i];
+      const a = s < 0 ? -s : s;
+      if (a > peak) peak = a;
+      if (s > 1) s = 1;
+      else if (s < -1) s = -1;
+      out[i] = s < 0 ? (s * 0x8000) : (s * 0x7fff);
+    }
+    return { pcm: out, peak: peak };
+  }
+
+  function handlePcm(floatBuf) {
+    const { pcm, peak } = floatToInt16(floatBuf);
+    capturePeak = Math.max(capturePeak, peak);
+    if (recording) {
+      chunks.push(pcm);
+      sampleCount += pcm.length;
+      const bytes = sampleCount * 2 + 44;
+      if (sampleCount >= splitSeconds * sampleRate || bytes >= maxPartBytes) {
+        rotatePart(false);
+      }
+    }
+    updateMeter(peak);
+  }
+
+  function updateMeter(peak) {
+    const db = dbFromPeak(peak);
+    // slight hold so the bar is readable
+    peakDisplay = Math.max(peak, peakDisplay * 0.92);
+    const holdDb = dbFromPeak(peakDisplay);
+    meterFill.style.transform = "scaleX(" + dbToMeter(holdDb).toFixed(4) + ")";
+    const shown = holdDb <= -59 ? "-∞ dB" : holdDb.toFixed(1) + " dB";
+    meterLabel.textContent = shown;
+    meterLabel.style.color = holdDb >= CLIP_DB ? "var(--clip)" : holdDb >= -6 ? "var(--warn)" : "var(--ok)";
+    if (db >= CLIP_DB) {
+      clipUntil = performance.now() + 2500;
+      clipBanner.classList.add("show");
+      statusPill.classList.add("clip");
+      clipBanner.textContent = "CLIPPING — move back a little or lower your voice";
+    } else if (performance.now() > clipUntil) {
+      clipBanner.classList.remove("show");
+      statusPill.classList.remove("clip");
+    }
+  }
+
+  async function ensureAudioContext() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!audioCtx || audioCtx.state === "closed") {
+      try {
+        audioCtx = new Ctx({ sampleRate: PREFERRED_RATE, latencyHint: "interactive" });
+      } catch (e) {
+        audioCtx = new Ctx();
+      }
+    }
+    if (audioCtx.state === "suspended") {
+      try { await audioCtx.resume(); } catch (e) {}
+    }
+    sampleRate = audioCtx.sampleRate || PREFERRED_RATE;
+    return audioCtx;
+  }
+
+  async function getMicStream(deviceId) {
+    const base = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: 1,
+      sampleRate: PREFERRED_RATE,
+      googEchoCancellation: false,
+      googAutoGainControl: false,
+      googNoiseSuppression: false,
+      googHighpassFilter: false,
+      googNoiseSuppression2: false,
+      googAutoGainControl2: false
+    };
+    if (deviceId) base.deviceId = { exact: deviceId };
+    const tryConstraints = [
+      { audio: base, video: false },
+      { audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          channelCount: 1,
+          ...(deviceId ? { deviceId: { exact: deviceId } } : {})
+        }, video: false },
+      { audio: deviceId ? { deviceId: { exact: deviceId } } : true, video: false }
+    ];
+    let lastErr;
+    for (const c of tryConstraints) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(c);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error("Microphone access failed");
+  }
+
+  async function attachCapture(stream) {
+    await ensureAudioContext();
+    teardownCapture(false);
+    mediaStream = stream;
+    sourceNode = audioCtx.createMediaStreamSource(stream);
+    muteGain = audioCtx.createGain();
+    muteGain.gain.value = 0;
+    muteGain.connect(audioCtx.destination);
+
+    let usedWorklet = false;
+    if (audioCtx.audioWorklet && audioCtx.audioWorklet.addModule) {
+      try {
+        const url = "data:application/javascript;charset=utf-8," + encodeURIComponent(WORKLET_SRC);
+        await audioCtx.audioWorklet.addModule(url);
+        captureNode = new AudioWorkletNode(audioCtx, "pcm-capture");
+        captureNode.port.onmessage = (ev) => handlePcm(ev.data);
+        usedWorklet = true;
+      } catch (err) {
+        usedWorklet = false;
+        captureNode = null;
+      }
+    }
+    if (!usedWorklet) {
+      const bufferSize = 4096;
+      const proc = audioCtx.createScriptProcessor
+        ? audioCtx.createScriptProcessor(bufferSize, 1, 1)
+        : audioCtx.createJavaScriptNode(bufferSize, 1, 1);
+      proc.onaudioprocess = (ev) => {
+        handlePcm(ev.inputBuffer.getChannelData(0));
+      };
+      captureNode = proc;
+    }
+    sourceNode.connect(captureNode);
+    captureNode.connect(muteGain);
+    return usedWorklet ? "worklet" : "scriptProcessor";
+  }
+
+  function teardownCapture(stopStream) {
+    try { if (sourceNode) sourceNode.disconnect(); } catch (e) {}
+    try { if (captureNode) captureNode.disconnect(); } catch (e) {}
+    try { if (muteGain) muteGain.disconnect(); } catch (e) {}
+    sourceNode = null;
+    captureNode = null;
+    muteGain = null;
+    if (stopStream && mediaStream) {
+      mediaStream.getTracks().forEach((t) => t.stop());
+      mediaStream = null;
+    }
+  }
+
+  async function listMics() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    const list = await navigator.mediaDevices.enumerateDevices();
+    devices = list.filter((d) => d.kind === "audioinput");
+    if (devices.length > 1) {
+      micRow.classList.add("show");
+      const current = selectedDeviceId;
+      micSelect.innerHTML = devices.map((d, i) => {
+        const label = d.label || ("Microphone " + (i + 1));
+        const sel = d.deviceId === current ? " selected" : "";
+        return '<option value="' + escapeHtml(d.deviceId) + '"' + sel + ">" + escapeHtml(label) + "</option>";
+      }).join("");
+      if (current && devices.some((d) => d.deviceId === current)) {
+        micSelect.value = current;
+      }
+    } else {
+      micRow.classList.remove("show");
+    }
+  }
+
+  micSelect.addEventListener("change", async () => {
+    selectedDeviceId = micSelect.value;
+    localStorage.setItem("vr-mic", selectedDeviceId);
+    if (recording) {
+      showToast("Microphone changes apply on the next recording");
+      return;
+    }
+    try {
+      const stream = await getMicStream(selectedDeviceId);
+      await attachCapture(stream);
+      await listMics();
+    } catch (err) {
+      showToast("Could not switch microphone");
+    }
+  });
+
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", () => { listMics().catch(() => {}); });
+  }
+
+  /* ---------- Wake lock ---------- */
+  async function requestWakeLock() {
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => {
+          if (recording) requestWakeLock().catch(() => {});
+        });
+      }
+    } catch (e) {}
+    try {
+      if (keepAwake) {
+        if (!keepAwake.src && KEEP_AWAKE_SRC) keepAwake.src = KEEP_AWAKE_SRC;
+        keepAwake.muted = true;
+        keepAwake.setAttribute("playsinline", "true");
+        keepAwake.loop = true;
+        const p = keepAwake.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch (e) {}
+  }
+
+  function releaseWakeLock() {
+    try { if (wakeLock) wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+    try { if (keepAwake) keepAwake.pause(); } catch (e) {}
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && recording) {
+      requestWakeLock().catch(() => {});
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    }
+  });
+
+  /* ---------- Recording lifecycle ---------- */
+  function resetSessionBuffers() {
+    chunks = [];
+    sampleCount = 0;
+  }
+
+  async function rotatePart(isFinal) {
+    if (!sampleCount || chunks.length === 0) {
+      if (!isFinal) resetSessionBuffers();
+      return;
+    }
+    const usedChunks = chunks;
+    const usedCount = sampleCount;
+    const name = partName(partIndex);
+    const rate = sampleRate;
+    resetSessionBuffers();
+    partIndex += 1;
+    partLabel.textContent = isFinal ? ("Parts " + (currentParts.length + 1)) : ("Part " + pad(partIndex));
+    const blob = encodeWav(usedChunks, rate);
+    const rec = {
+      sessionId: sessionId,
+      name: name,
+      createdAt: Date.now(),
+      shared: false,
+      sampleRate: rate,
+      samples: usedCount,
+      blob: blob
+    };
+    let id = null;
+    try {
+      id = await dbAdd(rec);
+    } catch (err) {
+      showToast("Saved in memory, but this phone could not keep a backup");
+    }
+    currentParts.push({ id: id, name: name, blob: blob, sessionId: sessionId, sampleRate: rate, samples: usedCount });
+    if (!isFinal) {
+      showToast("Saved " + name + " — still recording", 2500);
+    }
+    renderCurrentDownloads();
+    renderSaved().catch(() => {});
+  }
+
+  function renderCurrentDownloads() {
+    if (!currentParts.length) {
+      downloadsEl.innerHTML = "";
+      return;
+    }
+    downloadsEl.innerHTML = currentParts.map((p, i) => {
+      const mb = (p.blob.size / (1000 * 1000)).toFixed(1);
+      return (
+        '<div class="file-row">' +
+          "<span>" + escapeHtml(p.name) + " · " + mb + " MB</span>" +
+          '<a href="#" data-dl="' + i + '">Download</a>' +
+        "</div>"
+      );
+    }).join("");
+  }
+
+  downloadsEl.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-dl]");
+    if (!a) return;
+    e.preventDefault();
+    const p = currentParts[Number(a.getAttribute("data-dl"))];
+    if (p) triggerDownload(p.blob, p.name);
+  });
+
+  function triggerDownload(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  function tickTimer() {
+    timerRaf = 0;
+    if (!recording) return;
+    timerEl.textContent = formatTime(performance.now() - startedAt);
+    timerRaf = requestAnimationFrame(tickTimer);
+  }
+
+  function setRecordingUi(on) {
+    if (on) {
+      recordBtn.classList.add("recording");
+      recordBtn.innerHTML = '<span class="dot"></span>Stop';
+      statusPill.textContent = "Recording";
+      statusPill.classList.add("live");
+      afterEl.classList.remove("show");
+    } else {
+      recordBtn.classList.remove("recording");
+      recordBtn.textContent = "Record";
+      statusPill.textContent = "Ready";
+      statusPill.classList.remove("live");
+      if (currentParts.length) afterEl.classList.add("show");
+    }
+  }
+
+  async function startRecording() {
+    if (recording) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast("This browser cannot record audio");
+      return;
+    }
+    recordBtn.disabled = true;
+    try {
+      await ensureAudioContext();
+      const stream = await getMicStream(selectedDeviceId || undefined);
+      const mode = await attachCapture(stream);
+      await listMics();
+      // If a device was remembered, the first stream might be default; already passed id if set.
+      const now = new Date();
+      sessionStamp = makeSessionStamp(now);
+      sessionId = "sess-" + now.toISOString() + "-" + Math.random().toString(36).slice(2, 8);
+      partIndex = 1;
+      currentParts = [];
+      resetSessionBuffers();
+      sampleRate = audioCtx.sampleRate || PREFERRED_RATE;
+      recording = true;
+      startedAt = performance.now();
+      setRecordingUi(true);
+      partLabel.textContent = "Part 01";
+      timerEl.textContent = "00:00";
+      tickTimer();
+      setAutoScroll(true, false);
+      await requestWakeLock();
+      window.__RECORDER_TEST__.captureMode = mode;
+      window.__RECORDER_TEST__.sampleRate = sampleRate;
+    } catch (err) {
+      console.error(err);
+      const name = err && err.name;
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        showToast("Allow microphone access, then tap Record again");
+      } else if (name === "NotFoundError") {
+        showToast("No microphone found. Plug in the mic and try again");
+      } else {
+        showToast((err && err.message) || "Could not start recording");
+      }
+    } finally {
+      recordBtn.disabled = false;
+    }
+  }
+
+  async function stopRecording() {
+    if (!recording) return;
+    recording = false;
+    setAutoScroll(false, false);
+    scrollPausedByUser = false;
+    updateScrollHint();
+    releaseWakeLock();
+    if (timerRaf) cancelAnimationFrame(timerRaf);
+    await rotatePart(true);
+    setRecordingUi(false);
+    if (currentParts.length) {
+      showToast("Recording stopped. Send the files to Drive.");
+    } else {
+      showToast("No audio was captured");
+    }
+  }
+
+  recordBtn.addEventListener("click", () => {
+    if (recording) stopRecording();
+    else startRecording();
+  });
+
+  async function shareBlobs(parts) {
+    const files = parts.map((p) => new File([p.blob], p.name, { type: "audio/wav" }));
+    const can = navigator.canShare && (() => {
+      try { return navigator.canShare({ files: files }); } catch (e) { return false; }
+    })();
+    if (can && navigator.share) {
+      try {
+        await navigator.share({
+          files: files,
+          title: "Voice training recordings",
+          text: "Save these WAV files in the F5 Voice Training folder in Google Drive."
+        });
+        return "shared";
+      } catch (err) {
+        if (err && err.name === "AbortError") return "cancelled";
+        // try one at a time
+        if (files.length > 1) {
+          for (const f of files) {
+            try {
+              await navigator.share({
+                files: [f],
+                title: f.name,
+                text: "Save this WAV in the F5 Voice Training folder in Google Drive."
+              });
+            } catch (e2) {
+              if (e2 && e2.name === "AbortError") return "cancelled";
+              return "failed";
+            }
+          }
+          return "shared";
+        }
+        return "failed";
+      }
+    }
+    return "unsupported";
+  }
+
+  shareBtn.addEventListener("click", async () => {
+    if (!currentParts.length) return;
+    shareBtn.disabled = true;
+    const result = await shareBlobs(currentParts);
+    shareBtn.disabled = false;
+    if (result === "shared") {
+      showToast("Sent. Confirm the files are in F5 Voice Training, then tell me “dropped.”");
+      for (const p of currentParts) {
+        if (p.id != null) {
+          try {
+            const all = await dbGetAll();
+            const rec = all.find((r) => r.id === p.id);
+            if (rec) {
+              rec.shared = true;
+              await dbUpdate(rec);
+            }
+          } catch (e) {}
+        }
+      }
+      renderSaved().catch(() => {});
+    } else if (result === "cancelled") {
+      showToast("Share cancelled. Your files are still saved on this phone.");
+    } else {
+      showToast("Share is not available. Use the Download links, then upload them in the Drive app.");
+      currentParts.forEach((p) => triggerDownload(p.blob, p.name));
+    }
+  });
+
+  async function renderSaved() {
+    const all = await dbGetAll();
+    all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (!all.length) {
+      savedPanel.classList.remove("show");
+      savedList.innerHTML = "";
+      return;
+    }
+    savedPanel.classList.add("show");
+    savedList.innerHTML = all.map((r) => {
+      const mb = r.blob ? (r.blob.size / (1000 * 1000)).toFixed(1) : "?";
+      const flag = r.shared ? "sent" : "not sent yet";
+      return (
+        '<div class="file-row" data-id="' + r.id + '">' +
+          "<span>" + escapeHtml(r.name) + " · " + mb + " MB · " + flag + "</span>" +
+          '<span>' +
+            '<button type="button" class="linky" data-reshares="' + r.id + '">Send again</button>' +
+            '<button type="button" class="linky" data-redl="' + r.id + '">Download</button>' +
+            '<button type="button" class="linky" data-rm="' + r.id + '">Remove</button>' +
+          "</span>" +
+        "</div>"
+      );
+    }).join("");
+  }
+
+  savedList.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const id = Number(btn.getAttribute("data-reshares") || btn.getAttribute("data-redl") || btn.getAttribute("data-rm"));
+    const all = await dbGetAll();
+    const rec = all.find((r) => r.id === id);
+    if (!rec) return;
+    if (btn.hasAttribute("data-redl")) {
+      triggerDownload(rec.blob, rec.name);
+    } else if (btn.hasAttribute("data-reshares")) {
+      const result = await shareBlobs([rec]);
+      if (result === "shared") {
+        rec.shared = true;
+        await dbUpdate(rec);
+        showToast("Sent. Confirm it is in the F5 Voice Training folder.");
+        renderSaved();
+      } else if (result === "cancelled") {
+        showToast("Share cancelled");
+      } else {
+        triggerDownload(rec.blob, rec.name);
+        showToast("Use the downloaded file and upload it in the Drive app");
+      }
+    } else if (btn.hasAttribute("data-rm")) {
+      if (confirm("Remove " + rec.name + " from this phone? This does not delete it from Drive.")) {
+        await dbDelete(id);
+        currentParts = currentParts.filter((p) => p.id !== id);
+        renderCurrentDownloads();
+        renderSaved();
+      }
+    }
+  });
+
+  window.addEventListener("beforeunload", (e) => {
+    if (recording) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
+
+  /* ---------- Boot ---------- */
+  applyFont();
+  renderScript();
+  renderSaved().catch(() => {});
+  noteEl.innerHTML = "Choose <strong>Google Drive</strong> in the share sheet and save the files in the <strong>F5 Voice Training</strong> folder. Then tell me “dropped” in the chat.";
+
+  // If permission was already granted, start a live meter without recording.
+  async function warmMic() {
+    if (!navigator.permissions || !navigator.permissions.query) return;
+    try {
+      const st = await navigator.permissions.query({ name: "microphone" });
+      if (st.state === "granted") {
+        const stream = await getMicStream(selectedDeviceId || undefined);
+        await attachCapture(stream);
+        await listMics();
+      }
+    } catch (e) {}
+  }
+  warmMic();
+
+  window.__RECORDER_TEST__ = {
+    splitSeconds: splitSeconds,
+    maxPartBytes: maxPartBytes,
+    encodeWav: encodeWav,
+    parseWavHeader: parseWavHeader,
+    floatToInt16: floatToInt16,
+    makeSessionStamp: makeSessionStamp,
+    partName: function (i, stamp) {
+      const prev = sessionStamp;
+      if (stamp) sessionStamp = stamp;
+      const n = partName(i);
+      sessionStamp = prev;
+      return n;
+    },
+    isRecording: function () { return recording; },
+    getParts: function () { return currentParts.slice(); },
+    getSampleRate: function () { return sampleRate; },
+    getSampleCount: function () { return sampleCount; },
+    start: startRecording,
+    stop: stopRecording,
+    captureMode: null
+  };
+})();
+</script>
+</body>
+</html>
