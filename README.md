@@ -21,3 +21,5 @@ Open Record mode over HTTPS, allow microphone access, and optionally run the **1
 The in-page recorder requests a raw mono stream (echo cancellation, noise suppression, and auto gain off) and captures PCM at the AudioContext's native rate, then saves 16-bit WAV files. Long sessions split automatically so each file stays under about 85 MB. Track settings are shown on screen. When you stop, use **Send to Drive** (or the download links).
 
 Recordings are also kept in this browser until you remove them, so a refresh will not erase an unsaved take.
+
+From the home-screen app, tap **Refresh** in the top bar to load an update. It will not refresh while you are recording, and takes already saved on the phone are kept.
