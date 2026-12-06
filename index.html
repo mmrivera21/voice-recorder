@@ -57,11 +57,37 @@ body {
   background: var(--bg);
   z-index: 5;
 }
+.brand-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
 .brand {
   font-weight: 700;
   font-size: 15px;
   letter-spacing: 0.02em;
 }
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-3);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.refresh-btn:disabled { opacity: 0.4; }
+.refresh-btn.busy .refresh-icon { animation: spin 0.8s linear infinite; }
+.refresh-icon { display: inline-block; font-size: 15px; line-height: 1; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .status-pill {
   font-size: 12px;
   font-weight: 700;
@@ -534,7 +560,12 @@ body.mode-prompter #prompt { padding-bottom: 56px; }
 </head>
 <body class="mode-prompter">
   <header class="topbar">
-    <div class="brand" id="brand">Teleprompter</div>
+    <div class="brand-cluster">
+      <div class="brand" id="brand">Teleprompter</div>
+      <button type="button" class="refresh-btn" id="btnRefresh" aria-label="Refresh">
+        <span class="refresh-icon" aria-hidden="true">↻</span> Refresh
+      </button>
+    </div>
     <div class="mode-toggle" role="tablist" aria-label="Mode">
       <button type="button" class="mode-btn is-active" id="modePrompter" role="tab" aria-selected="true">Prompter only</button>
       <button type="button" class="mode-btn" id="modeRecord" role="tab" aria-selected="false">Record</button>
@@ -663,6 +694,7 @@ body.mode-prompter #prompt { padding-bottom: 56px; }
   const modePrompterBtn = $("modePrompter");
   const modeRecordBtn = $("modeRecord");
   const brandEl = $("brand");
+  const refreshBtn = $("btnRefresh");
   const trackSettingsEl = $("trackSettings");
   const micTestBtn = $("micTestBtn");
   const micTestResultEl = $("micTestResult");
@@ -758,6 +790,37 @@ body.mode-prompter #prompt { padding-bottom: 56px; }
     toastEl.classList.add("show");
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => toastEl.classList.remove("show"), ms || 2200);
+  }
+
+  function setRefreshEnabled(on) {
+    if (!refreshBtn) return;
+    refreshBtn.disabled = !on;
+    if (on) refreshBtn.classList.remove("busy");
+  }
+
+  function cacheBustReload() {
+    const u = new URL(location.href);
+    u.searchParams.set("v", String(Date.now()));
+    location.replace(u.pathname + u.search + u.hash);
+  }
+
+  async function refreshApp() {
+    if (recording || testCapturing) {
+      showToast("Can't refresh while recording");
+      return { blocked: true };
+    }
+    const unsavedMem = currentParts.some((part) => !part.id);
+    if (unsavedMem) {
+      const ok = confirm("A take is only in memory and might be lost if you refresh. Refresh anyway?");
+      if (!ok) return { cancelled: true };
+    }
+    if (refreshBtn) {
+      refreshBtn.disabled = true;
+      refreshBtn.classList.add("busy");
+    }
+    showToast("Updating…", 4000);
+    cacheBustReload();
+    return { reloading: true };
   }
 
   function applyFont() {
@@ -1669,9 +1732,11 @@ registerProcessor('pcm-capture', PCMProcessor);
       statusPill.textContent = "Recording";
       statusPill.classList.add("live");
       afterEl.classList.remove("show");
+      setRefreshEnabled(false);
     } else {
       recordBtn.classList.remove("recording");
       recordBtn.textContent = "Record";
+      if (!testCapturing) setRefreshEnabled(true);
       statusPill.textContent = pageMode === "prompter" ? "Prompter" : "Ready";
       statusPill.classList.remove("live");
       if (currentParts.length) afterEl.classList.add("show");
@@ -1776,6 +1841,7 @@ registerProcessor('pcm-capture', PCMProcessor);
       micTestBtn.disabled = false;
       micTestBtn.textContent = "10-second mic test";
     }
+    if (!recording) setRefreshEnabled(true);
     if (!keepResult && micTestResultEl && !lastMicTest) {
       micTestResultEl.hidden = true;
       micTestResultEl.classList.remove("show", "full", "limited", "pending");
@@ -1798,6 +1864,7 @@ registerProcessor('pcm-capture', PCMProcessor);
       testBuffers = [];
       testSampleCount = 0;
       testCapturing = true;
+      setRefreshEnabled(false);
       const endsAt = performance.now() + MIC_TEST_SECONDS * 1000;
       if (micTestBtn) micTestBtn.disabled = true;
       showMicTestResult(null, "Testing… talk naturally and include some S and T sounds. 10s left");
@@ -1839,6 +1906,7 @@ registerProcessor('pcm-capture', PCMProcessor);
     testBuffers = [];
     testSampleCount = 0;
     showToast(result.limited ? LIMITED_LABEL : FULL_LABEL, 3500);
+    if (!recording) setRefreshEnabled(true);
   }
 
   if (micTestBtn) micTestBtn.addEventListener("click", () => startMicTest());
@@ -1972,6 +2040,7 @@ registerProcessor('pcm-capture', PCMProcessor);
   });
 
   /* ---------- Boot ---------- */
+  if (refreshBtn) refreshBtn.addEventListener("click", () => { refreshApp(); });
   applyFont();
   applyMirror();
   renderScript();
@@ -2008,6 +2077,7 @@ registerProcessor('pcm-capture', PCMProcessor);
     },
     isRecording: function () { return recording; },
     isTesting: function () { return testCapturing; },
+    refresh: refreshApp,
     getParts: function () { return currentParts.slice(); },
     getSampleRate: function () { return sampleRate; },
     getSampleCount: function () { return sampleCount; },
