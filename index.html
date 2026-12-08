@@ -556,6 +556,26 @@ body.mode-prompter #prompt { padding-bottom: 56px; }
 }
 .prompter-help[open] summary { margin-bottom: 0.6em; }
 .topbar { flex-shrink: 0; }
+
+/* silence guard */
+.silence-warn {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(60, 0, 0, 0.92);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.silence-warn[hidden] { display: none !important; }
+.silence-box {
+  width: min(520px, 100%); background: #2a0707; border: 4px solid #ff3b3b; border-radius: 22px;
+  padding: 22px 20px; text-align: center; color: #fff;
+}
+.silence-icon { font-size: 64px; line-height: 1; }
+.silence-box h2 { font-size: 32px; line-height: 1.15; margin: 8px 0 10px; }
+.silence-main { font-size: 20px; font-weight: 700; color: #ffd5d5; margin: 0 0 8px; }
+.silence-detail { font-size: 14px; color: #ffb3b3; margin: 4px 0 6px; }
+.silence-box ul { text-align: left; color: #f1dede; font-size: 15px; margin: 8px 0 16px; padding-left: 22px; }
+.silence-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.silence-btns button { padding: 14px; border-radius: 14px; font-weight: 800; font-size: 17px; }
+#silenceRetry { background: #fff; color: #000; }
 </style>
 </head>
 <body class="mode-prompter">
@@ -634,6 +654,24 @@ body.mode-prompter #prompt { padding-bottom: 56px; }
       <h2>Saved on this phone</h2>
       <p class="note">Recordings stay here until you remove them, so a refresh will not lose them.</p>
       <div id="savedList" class="saved-list"></div>
+    </div>
+  </div>
+
+  <div id="silenceWarn" class="silence-warn" hidden role="alertdialog" aria-modal="true">
+    <div class="silence-box">
+      <div class="silence-icon">🔇</div>
+      <h2>No sound is reaching the mic</h2>
+      <p class="silence-main">No sound is reaching the mic: check the mic or close other apps using it</p>
+      <p id="silenceDetail" class="silence-detail"></p>
+      <ul>
+        <li>Close other apps that might be using the mic (recorder apps, calls, Meet/Zoom).</li>
+        <li>Check the mic picker (Maono) below.</li>
+        <li>Or use Prompter only and record in Samsung Voice Recorder / Voice Memos.</li>
+      </ul>
+      <div class="silence-btns">
+        <button type="button" id="silenceRetry">Try again</button>
+        <button type="button" id="silenceClose" class="secondary-btn">Close</button>
+      </div>
     </div>
   </div>
 
@@ -1302,14 +1340,134 @@ body.mode-prompter #prompt { padding-bottom: 56px; }
     return result;
   }
 
+
+  /* ---------- Silence guard ----------
+     The Dec 7 re-record produced six WAVs of pure digital zeros (48 kHz, every sample 0).
+     The capture graph itself was running (the files have full-length audio), so the zeros
+     came in from the microphone track / audio engine. This guard refuses to start, and
+     stops within 3 s, when the input is digital silence or below -70 dBFS. */
+  const SILENCE_DB = -70;
+  const SILENCE_LIN = Math.pow(10, SILENCE_DB / 20);
+  const PRECHECK_MS = 2500;
+  const GUARD_MS = 3000;
+  let prechecking = false;
+  let precheckCancelled = false;
+  let pre = null;
+  let guardHeardSound = false;
+  let guardNonzero = 0;
+  let guardPeak = 0;
+  let guardStart = 0;
+  let guardTimer = 0;
+  const silenceWarn = $("silenceWarn");
+  const silenceDetail = $("silenceDetail");
+
+  function unlockCtxInGesture() {
+    // Called synchronously from the tap so Chrome's autoplay policy lets the context run.
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx || audioCtx.state === "closed") {
+      try { audioCtx = new Ctx({ sampleRate: PREFERRED_RATE, latencyHint: "interactive" }); }
+      catch (e) { audioCtx = new Ctx(); }
+    }
+    if (audioCtx.state !== "running") { try { audioCtx.resume().catch(() => {}); } catch (e) {} }
+  }
+
+  function showSilenceWarn(detail) {
+    if (silenceDetail) silenceDetail.textContent = detail || "";
+    if (silenceWarn) silenceWarn.hidden = false;
+    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+  }
+  function hideSilenceWarn() { if (silenceWarn) silenceWarn.hidden = true; }
+
+  function cancelPrecheck() {
+    precheckCancelled = true;
+    prechecking = false;
+    statusPill.textContent = "Ready";
+    showToast("Mic check cancelled");
+  }
+
+  async function precheckMic() {
+    prechecking = true;
+    precheckCancelled = false;
+    statusPill.textContent = "Checking mic…";
+    try {
+      const stream = await getMicStream(selectedDeviceId || undefined);
+      await attachCapture(stream);
+      await listMics();
+    } catch (err) {
+      prechecking = false;
+      statusPill.textContent = "Ready";
+      throw err;
+    }
+    pre = { blocks: 0, nonzero: 0, peak: 0, t0: performance.now() };
+    const result = await new Promise((resolve) => {
+      const poll = () => {
+        if (precheckCancelled) { resolve(null); return; }
+        const running = audioCtx && audioCtx.state === "running";
+        if (!running && audioCtx) { try { audioCtx.resume().catch(() => {}); } catch (e) {} }
+        const el = performance.now() - pre.t0;
+        if (pre.nonzero > 0 && pre.peak >= SILENCE_LIN && el >= 400) { resolve({ ok: true }); return; }
+        if (el >= PRECHECK_MS) {
+          const track = mediaStream && mediaStream.getAudioTracks()[0];
+          let why;
+          if (!pre.blocks) why = running ? "No audio is arriving from the microphone." : "The browser paused the audio engine. Tap Try again.";
+          else if (track && track.muted) why = "The microphone is muted by the phone (another app may be using it).";
+          else if (pre.nonzero === 0) why = "The microphone is sending pure digital silence (every sample is 0).";
+          else why = "The microphone signal is below " + SILENCE_DB + " dBFS.";
+          resolve({ ok: false, reason: why });
+          return;
+        }
+        setTimeout(poll, 100);
+      };
+      poll();
+    });
+    pre = null;
+    prechecking = false;
+    statusPill.textContent = "Ready";
+    return result;
+  }
+
+  function startGuard() {
+    guardHeardSound = false; guardNonzero = 0; guardPeak = 0;
+    guardStart = performance.now();
+    clearInterval(guardTimer);
+    guardTimer = setInterval(() => {
+      if (!recording) { clearInterval(guardTimer); return; }
+      if (audioCtx && audioCtx.state !== "running") { try { audioCtx.resume().catch(() => {}); } catch (e) {} }
+      if (guardHeardSound) return;            // heard real sound since the start: fine
+      if (performance.now() - guardStart >= GUARD_MS) {
+        clearInterval(guardTimer);
+        const track = mediaStream && mediaStream.getAudioTracks()[0];
+        let why = sampleCount === 0 ? "No audio arrived from the microphone in the first 3 seconds."
+          : guardNonzero === 0 ? "The first 3 seconds are pure digital silence (every sample is 0)."
+          : "The first 3 seconds are below " + SILENCE_DB + " dBFS.";
+        if (track && track.muted) why += " The mic is muted by the phone.";
+        stopRecording().then(() => {
+          showSilenceWarn(why + (currentParts.length ? " The silent file was kept under “Saved on this phone” so you can check it; don't upload it." : ""));
+        });
+      }
+    }, 250);
+  }
+
   /* ---------- Audio capture ---------- */
   const WORKLET_SRC = `
 class PCMProcessor extends AudioWorkletProcessor {
   process(inputs) {
-    const ch = inputs[0] && inputs[0][0];
-    if (ch && ch.length) {
-      const copy = new Float32Array(ch);
+    const inp = inputs[0];
+    if (inp && inp.length && inp[0] && inp[0].length) {
+      const n = inp[0].length;
+      const copy = new Float32Array(n);
+      let chs = 0;
+      for (let c = 0; c < inp.length; c++) {
+        const ch = inp[c];
+        if (!ch) continue;
+        chs++;
+        for (let i = 0; i < n; i++) copy[i] += ch[i];
+      }
+      if (chs > 1) for (let i = 0; i < n; i++) copy[i] /= chs;
       this.port.postMessage(copy, [copy.buffer]);
+    } else {
+      this.port.postMessage(new Float32Array(128));
     }
     return true;
   }
@@ -1333,6 +1491,12 @@ registerProcessor('pcm-capture', PCMProcessor);
 
   function handlePcm(floatBuf) {
     const { pcm, peak } = floatToInt16(floatBuf);
+    if (pre || recording) {
+      let nz = 0;
+      for (let i = 0; i < floatBuf.length; i++) if (floatBuf[i] !== 0) nz++;
+      if (pre) { pre.blocks++; pre.nonzero += nz; if (peak > pre.peak) pre.peak = peak; }
+      if (recording) { guardNonzero += nz; if (peak > guardPeak) guardPeak = peak; if (peak >= SILENCE_LIN) guardHeardSound = true; }
+    }
     capturePeak = Math.max(capturePeak, peak);
     if (testCapturing) {
       testBuffers.push(new Float32Array(floatBuf));
@@ -1502,7 +1666,9 @@ registerProcessor('pcm-capture', PCMProcessor);
     const settings = readTrackSettings(stream);
     const trackRate = settings.sampleRate;
     await ensureAudioContext(trackRate && trackRate >= 44100 ? trackRate : PREFERRED_RATE);
+    const previous = mediaStream;
     teardownCapture(false);
+    if (previous && previous !== stream) previous.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} });
     mediaStream = stream;
     sourceNode = audioCtx.createMediaStreamSource(stream);
     muteGain = audioCtx.createGain();
@@ -1528,7 +1694,14 @@ registerProcessor('pcm-capture', PCMProcessor);
         ? audioCtx.createScriptProcessor(bufferSize, 1, 1)
         : audioCtx.createJavaScriptNode(bufferSize, 1, 1);
       proc.onaudioprocess = (ev) => {
-        handlePcm(ev.inputBuffer.getChannelData(0));
+        const ib = ev.inputBuffer;
+        const n = ib.length;
+        const chs = ib.numberOfChannels;
+        if (chs <= 1) { handlePcm(ib.getChannelData(0)); return; }
+        const out = new Float32Array(n);
+        for (let c = 0; c < chs; c++) { const ch = ib.getChannelData(c); for (let i = 0; i < n; i++) out[i] += ch[i]; }
+        for (let i = 0; i < n; i++) out[i] /= chs;
+        handlePcm(out);
       };
       captureNode = proc;
     }
@@ -1744,7 +1917,19 @@ registerProcessor('pcm-capture', PCMProcessor);
   }
 
   async function startRecording() {
-    if (recording) return;
+    if (recording || prechecking) return;
+    if (pageMode === "record") {
+      let pre;
+      try {
+        pre = await precheckMic();
+      } catch (err) {
+        const name = err && err.name;
+        showToast(name === "NotAllowedError" ? "Allow microphone access, then tap Record again" : ((err && err.message) || "Could not open the microphone"));
+        return;
+      }
+      if (!pre) return;                         // cancelled
+      if (!pre.ok) { showSilenceWarn(pre.reason); return; }
+    }
     if (pageMode !== "record") {
       showToast("Switch to Record mode to use the in-page recorder");
       return;
@@ -1755,8 +1940,15 @@ registerProcessor('pcm-capture', PCMProcessor);
     }
     recordBtn.disabled = true;
     try {
-      const stream = await getMicStream(selectedDeviceId || undefined);
-      const mode = await attachCapture(stream);
+      // reuse the mic that just passed the pre-check (re-opening could switch devices / lose the signal)
+      let mode;
+      if (mediaStream && sourceNode && mediaStream.getAudioTracks().some((t) => t.readyState === "live")) {
+        mode = captureNode && captureNode.port ? "worklet" : "scriptProcessor";
+        if (audioCtx && audioCtx.state !== "running") { try { await audioCtx.resume(); } catch (e) {} }
+      } else {
+        const stream = await getMicStream(selectedDeviceId || undefined);
+        mode = await attachCapture(stream);
+      }
       await listMics();
       const now = new Date();
       sessionStamp = makeSessionStamp(now);
@@ -1771,6 +1963,7 @@ registerProcessor('pcm-capture', PCMProcessor);
       partLabel.textContent = "Part 01";
       timerEl.textContent = "00:00";
       tickTimer();
+      startGuard();
       setAutoScroll(true, false);
       await requestWakeLock();
       window.__RECORDER_TEST__.captureMode = mode;
@@ -1794,6 +1987,8 @@ registerProcessor('pcm-capture', PCMProcessor);
   async function stopRecording() {
     if (!recording) return;
     recording = false;
+    clearInterval(guardTimer);
+    const wasSilent = !guardHeardSound;
     setAutoScroll(false, false);
     scrollPausedByUser = false;
     updateScrollHint();
@@ -1801,7 +1996,9 @@ registerProcessor('pcm-capture', PCMProcessor);
     if (timerRaf) cancelAnimationFrame(timerRaf);
     await rotatePart(true);
     setRecordingUi(false);
-    if (currentParts.length) {
+    if (wasSilent && currentParts.length) {
+      showSilenceWarn("This take never went above " + SILENCE_DB + " dBFS. It was kept under “Saved on this phone” so you can check it; don't upload it for training.");
+    } else if (currentParts.length) {
       showToast("Recording stopped. Send the files to Drive.");
     } else {
       showToast("No audio was captured");
@@ -1809,9 +2006,14 @@ registerProcessor('pcm-capture', PCMProcessor);
   }
 
   recordBtn.addEventListener("click", () => {
+    unlockCtxInGesture();
     if (recording) stopRecording();
+    else if (prechecking) cancelPrecheck();
     else startRecording();
   });
+
+  if ($("silenceRetry")) $("silenceRetry").addEventListener("click", () => { hideSilenceWarn(); unlockCtxInGesture(); if (pageMode === "record") startRecording(); });
+  if ($("silenceClose")) $("silenceClose").addEventListener("click", () => hideSilenceWarn());
 
   /* ---------- Mic test ---------- */
   function showMicTestResult(result, pendingText) {
@@ -1899,6 +2101,11 @@ registerProcessor('pcm-capture', PCMProcessor);
     const result = analyzeBandwidth(samples, rate);
     lastMicTest = result;
     showMicTestResult(result);
+    let tnz = 0, tpk = 0;
+    for (let i = 0; i < samples.length; i++) { const a = Math.abs(samples[i]); if (a > 0) tnz++; if (a > tpk) tpk = a; }
+    if (!samples.length || tnz === 0 || tpk < SILENCE_LIN) {
+      showSilenceWarn(!samples.length ? "No audio arrived from the microphone during the test." : tnz === 0 ? "The mic test is pure digital silence (every sample is 0)." : "The mic test stayed below " + SILENCE_DB + " dBFS.");
+    }
     if (micTestBtn) {
       micTestBtn.disabled = false;
       micTestBtn.textContent = "10-second mic test";

@@ -23,3 +23,17 @@ The in-page recorder requests a raw mono stream (echo cancellation, noise suppre
 Recordings are also kept in this browser until you remove them, so a refresh will not erase an unsaved take.
 
 From the home-screen app, tap **Refresh** in the top bar to load an update. It will not refresh while you are recording, and takes already saved on the phone are kept.
+
+## Silence guard (added Dec 7 2026)
+
+On Dec 7 2026 six recordings made with this page's **Record** mode came out as valid 48 kHz mono 16-bit WAVs in which every sample was 0. The capture graph was running, because each file is full length at exactly 48 kHz, and the WAV writer is fine: the Dec 5 test recordings from this same page contain audio. So the zeros came in from the microphone side. The most likely causes are Android silencing a browser capture while another app holds the mic (Android 10+ gives the lower-priority app silence instead of an error), or the USB/Maono input not being routed to Chrome. The page had no check for this, and its small meter reads "-∞ dB" easily missed. A code bug that could make things worse was also fixed: re-opening the mic (warm-up, switching mics, starting a recording) left the previous microphone stream running.
+
+Changes:
+* The **AudioContext is created/resumed synchronously on the Record tap** (Chrome autoplay policy).
+* **Pre-check:** after tapping **Record**, the page opens the mic and listens for up to 2.5 s. If the input is pure digital silence or below −70 dBFS, recording does **not** start. A full-screen red warning says **"No sound is reaching the mic: check the mic or close other apps using it"**, with **Try again** / **Close**.
+* **3-second guard:** if nothing above −70 dBFS arrives in the first 3 s of recording, recording stops and the same warning appears. The silent file stays under "Saved on this phone", marked as silent.
+* Stopping a take that never went above −70 dBFS, or a **10-second mic test** that is silent, shows the same warning.
+* All input channels are mixed to mono (worklet and ScriptProcessor fallback). Previously opened mic streams are stopped instead of leaked.
+* The story teleprompter (https://mmrivera21.github.io/teleprompter/) now also records voice-only WAVs in *Prompter only* mode, with the same guard.
+
+Tests: `python3 test_recorder.py` (existing suite) and `python3 test_silence_guard.py <fake-audio.wav>`.
